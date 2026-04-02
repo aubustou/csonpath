@@ -10,11 +10,33 @@
 #endif
 
 #ifndef CSONPATH_NO_REGEX
+#ifdef _WIN32
+#include "tiny_regex.h"
+#else
 #include <regex.h>
 #endif
+#endif
 
-#define CSONPATH_UNUSED __attribute__((unused))
-#define MAY_ALIAS __attribute__((__may_alias__))
+/* Standard includes needed by csonpath.h */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <ctype.h>
+#include <stdint.h>
+#include <errno.h>
+
+/* MSVC compatibility */
+#ifdef _MSC_VER
+  #define CSONPATH_UNUSED
+  #define MAY_ALIAS
+  #include <stdbool.h>
+  #ifndef _Bool
+    #define _Bool bool
+  #endif
+#else
+  #define CSONPATH_UNUSED __attribute__((unused))
+  #define MAY_ALIAS __attribute__((__may_alias__))
+#endif
 
 #ifndef CSONPATH_FOREACH
 # define CSONPATH_FOREACH(obj, el, code)	\
@@ -34,11 +56,11 @@
 #endif
 
 #ifndef CSONPATH_FORMAT_EXCEPTION
-#define CSONPATH_FORMAT_EXCEPTION(args...) fprintf(stderr, args)
+#define CSONPATH_FORMAT_EXCEPTION(...) fprintf(stderr, __VA_ARGS__)
 #endif
 
 #ifndef CSONPATH_EXCEPTION
-#define CSONPATH_EXCEPTION(args...) CSONPATH_GETTER_ERR(args)
+#define CSONPATH_EXCEPTION(...) CSONPATH_GETTER_ERR(__VA_ARGS__)
 #endif
 
 enum csonpath_instuction_raw {
@@ -126,7 +148,7 @@ struct csonpath_child_info {
 #define CSONPATH_TMP_BUF_SIZE 256
 
 /* I'm assuming error message won't be longer than 125 */
-#define CSONPATH_COMPILE_ERR(tmp, idx, args...) do {			\
+#define CSONPATH_COMPILE_ERR(tmp, idx, ...) do {			\
 	int ltmp  = strlen(tmp), lidx, oidx = idx;			\
 	if (cjp->compile_error)						\
 	    free(cjp->compile_error);					\
@@ -136,7 +158,7 @@ struct csonpath_child_info {
 	ltmp += lidx;							\
 	cjp->compile_error[ltmp++] = '\n';				\
 	for (; oidx; --oidx) {cjp->compile_error[ltmp++] = ' ';} \
-	snprintf(cjp->compile_error + ltmp, CSONPATH_ERROR_MAX_SIZE - lidx, "\\-- "args);	\
+	snprintf(cjp->compile_error + ltmp, CSONPATH_ERROR_MAX_SIZE - lidx, "\\-- " __VA_ARGS__);	\
 	goto error;							\
     } while (0)
 
@@ -168,7 +190,7 @@ static inline struct csonpath_child_info *csonpath_child_info_set(struct csonpat
     return child_info;
 }
 
-static inline void csonpath_destroy(struct csonpath cjp[static 1])
+static inline void csonpath_destroy(struct csonpath *cjp)
 {
 	free(cjp->path);
 	free(cjp->inst_lst);
@@ -187,8 +209,8 @@ static _Bool csonpath_is_one_char_instruction(int c)
     return c == '|' || c == '$';
 }
 
-static inline int csonpath_init(struct csonpath cjp[static 1],
-				const char path[static 1]) {
+static inline int csonpath_init(struct csonpath *cjp,
+				const char *path) {
     /*
      * We overalloc, but this enable us to avoid checking size,
      * as the only instruction that require 1 character is $, and $$ is not allow
@@ -211,20 +233,20 @@ static inline int csonpath_init(struct csonpath cjp[static 1],
     return 0;
 }
 
-static inline int csonpath_set_path(struct csonpath cjp[static 1],
-				    const char path[static 1])
+static inline int csonpath_set_path(struct csonpath *cjp,
+				    const char *path)
 {
     csonpath_destroy(cjp);
     return csonpath_init(cjp, path);
 }
 
-static inline void csonpath_push_inst(struct csonpath cjp[static 1], int inst, int *inst_idx)
+static inline void csonpath_push_inst(struct csonpath *cjp, int inst, int *inst_idx)
 {
     cjp->inst_lst[*inst_idx] = (struct csonpath_instruction){.inst=inst};
     *inst_idx += 1;
 }
 
-static inline void csonpath_push_inst_cpy(struct csonpath cjp[static 1],
+static inline void csonpath_push_inst_cpy(struct csonpath *cjp,
 					  const struct csonpath_instruction inst,
 					  int *inst_idx)
 {
@@ -232,7 +254,7 @@ static inline void csonpath_push_inst_cpy(struct csonpath cjp[static 1],
     *inst_idx += 1;
 }
 
-static void csonpath_print_instruction(struct csonpath cjp[static 1])
+static void csonpath_print_instruction(struct csonpath *cjp)
 {
     int idx = 0;
     for (;cjp->inst_lst[idx].inst != CSONPATH_INST_END; ++idx) {
@@ -283,7 +305,7 @@ static int csonpath_int_from_walker(int operand_instruction, char *walker)
     return -1;
 }
 
-static int csonpath_compile(struct csonpath cjp[static 1])
+static int csonpath_compile(struct csonpath *cjp)
 {
 	char *walker = cjp->path;
 	char *orig = walker;
@@ -706,7 +728,7 @@ static _Bool csonpath_do_match(int operand_instruction, CSONPATH_JSON el2, char 
     return 0;
 }
 
-static CSONPATH_JSON cosnpath_crawl_filter_el(struct csonpath cjp[static 1],
+static CSONPATH_JSON cosnpath_crawl_filter_el(struct csonpath *cjp,
 					      int *idx, char **owalker,
 					      CSONPATH_JSON el2,
 					      int filter_next)
@@ -728,8 +750,8 @@ static CSONPATH_JSON cosnpath_crawl_filter_el(struct csonpath cjp[static 1],
 }
 
 
-static _Bool csonpath_make_match(struct csonpath cjp[static 1],
-				 struct csonpath_instruction inst[static 1],
+static _Bool csonpath_make_match(struct csonpath *cjp,
+				 struct csonpath_instruction *inst,
 				 CSONPATH_JSON el2, char *owalker, int operation)
 {
     int operand_instruction = inst->inst;
@@ -809,8 +831,8 @@ need_reloop_in = 0;
 
 #define CSONPATH_NONE_FOUND_RET CSONPATH_NULL
 
-#define CSONPATH_GETTER_ERR(args...) do {	\
-		fprintf(stderr, args);		\
+#define CSONPATH_GETTER_ERR(...) do {	\
+		fprintf(stderr, __VA_ARGS__);		\
 		return CSONPATH_NULL;		\
 	} while (0)
 
@@ -868,8 +890,8 @@ need_reloop_in = 0;
 
 #define CSONPATH_NONE_FOUND_RET 0
 
-#define CSONPATH_GETTER_ERR(args...) do {	\
-		fprintf(stderr, args);		\
+#define CSONPATH_GETTER_ERR(...) do {	\
+		fprintf(stderr, __VA_ARGS__);		\
 		return -1;			\
 	} while (0)
 

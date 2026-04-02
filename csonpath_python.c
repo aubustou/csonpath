@@ -51,11 +51,11 @@
       r;							\
     })
 
-#define CSONPATH_FORMAT_EXCEPTION(ARGS...)	\
-    PyErr_Format(PyExc_ValueError, ARGS)
+#define CSONPATH_FORMAT_EXCEPTION(...) \
+    PyErr_Format(PyExc_ValueError, __VA_ARGS__)
 
-#define CSONPATH_EXCEPTION(ARGS...)		\
-    PyErr_Format(PyExc_ValueError, ARGS);	\
+#define CSONPATH_EXCEPTION(...) \
+    PyErr_Format(PyExc_ValueError, __VA_ARGS__); \
     return -1;
 
 #define CSONPATH_CALLBACK PyObject *
